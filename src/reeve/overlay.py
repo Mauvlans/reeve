@@ -155,6 +155,9 @@ class Overlay:
         self._build_args = None   # what the build panel was last drawn with
         self._builds_stamp, self._builds = None, []
         self.geom = None
+        self._placement_context = None
+        self._placement_adjusted = False
+        self._alert_sizes, self._build_size = [], None
         self.last_events: list[str] = []
         self.last_status = "no_game"
         # First-run and environment notices; the tray replaces `notify` with
@@ -424,10 +427,47 @@ class Overlay:
             self._draw_watermark(k, sig[1])
         self._k, self._fs = k, max(8, round(8 * k))
         x0 = round(16 * k)
+        self._placement_adjusted = False
+        self._draw_build(s, k)
+        from .placement import settings, stack
+        captures = getattr(self.live.cap, "rects", None) or []
+        from .placement import defaults
+        previous = self._placement_context or {}
+        stable = (previous.get("window") == [s.win.width, s.win.height]
+                  and previous.get("capture") == captures and previous.get("scale") == k)
+        self.cards.safe_motion = stable and settings(self.live.rules.config, "alerts") == defaults("alerts")
+        obstacles = captures + ([self.build_panel.bounds] if self.build_panel.bounds else [])
+        def layout(sizes):
+            self._alert_sizes = sizes
+            result = stack((s.win.width, s.win.height), sizes, settings(self.live.rules.config, "alerts"),
+                           k, obstacles, capture_rects=captures)
+            self._placement_adjusted |= result.adjusted
+            self.cards.safe_motion &= not result.adjusted
+            return result.rects
+        self.cards.layout = layout
         look = (CARD, FG, RADIUS, tuple(SEVERITY_COLOR.items()), k)
         self.cards.update(alerts, (s.win.left, s.win.top), x0, round(s.win.height * 0.16), round(6 * k),
                           self._card_limit(x0), look)
-        self._draw_build(s, k)
+        self._publish_placement(s, k)
+
+    def _publish_placement(self, s: Step, k: float) -> None:
+        """Small inspectable geometry snapshot, written only when it changes."""
+        import json
+        import os
+        from .paths import data_dir
+
+        if s.match is None or not getattr(self.live.cap, "rects", None):
+            return
+        context = {"window": [s.win.width, s.win.height], "scale": k,
+                   "capture": getattr(self.live.cap, "rects", None) or [],
+                   "alert_sizes": self._alert_sizes, "build_size": self._build_size,
+                   "adjusted": self._placement_adjusted}
+        if context != self._placement_context:
+            target = data_dir() / "overlay-placement.json"
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps(context), encoding="utf-8")
+            os.replace(temporary, target)
+            self._placement_context = context
 
     def _draw_build(self, s: Step, k: float) -> None:
         """The build order panel, on the right at the cards' height, while a match is read."""
@@ -447,13 +487,33 @@ class Overlay:
         # The panel first: the arrows are centered over its steps and stop
         # before the rally card, which sits at the right end of the top row.
         arrows = bo.get("arrows", True)
+        from .placement import place, settings
+        captures = getattr(self.live.cap, "rects", None) or []
+        def locate(size):
+            self._build_size = size
+            result = place((s.win.width, s.win.height), size, settings(self.live.rules.config, "build"), k, captures)
+            self._placement_adjusted |= result.adjusted
+            from .placement import defaults
+            old = self.build_panel.bounds
+            previous = self._placement_context or {}
+            stable = (previous.get("window") == [s.win.width, s.win.height]
+                      and previous.get("capture") == captures and previous.get("scale") == k)
+            safe = (stable and not result.adjusted and settings(self.live.rules.config, "build") == defaults("build")
+                    and (old is None or old[:2] == result.rect[:2]))
+            self.build_panel.stack.safe_motion = self.build_panel.rally_stack.safe_motion = safe
+            if result.rect != self.build_panel.bounds:
+                self.cards.clear()  # no old alerts under the newly positioned group
+            return result.rect
+        self.build_panel.placement = locate
         rally_left = self.build_panel.update(s.build, (s.win.left, s.win.top), s.win.width, margin, top,
                                              kp, look, show_prev, show_next, arrows,
                                              bo.get("empty_places", False), bo.get("tips", True))
-        if arrows:
-            center = s.win.left + s.win.width - margin - round(PANEL_WIDTH * kp) // 2
-            max_right = None if rally_left is None else s.win.left + rally_left - round(5 * kp)
-            self.step_controls.update(s.build, center, s.win.top + top, kp, look, max_right)
+        if arrows and self.build_panel.bounds is not None:
+            bx, top, bw, bh = self.build_panel.bounds
+            center = s.win.left + bx + bw - round(PANEL_WIDTH * kp) // 2
+            max_right = s.win.left + bx + bw if rally_left is None else s.win.left + rally_left - round(5 * kp)
+            shown = self.step_controls.update(s.build, center, s.win.top + top, kp, look, max_right, s.win.left + bx)
+            self._placement_adjusted |= not shown
         else:
             self.step_controls.hide()
         self._build_args = (s, k)

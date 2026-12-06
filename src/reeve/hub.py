@@ -172,6 +172,49 @@ class HubApi:
         save_overrides(diff(json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8")), values))
         return self.theme_css()
 
+    def set_overlay_placement(self, group: str, value: dict) -> dict:
+        """Save only placement, leaving other unsaved hub fields untouched."""
+        from .placement import normalize
+
+        if group not in ('alerts', 'build'):
+            raise ValueError('Unknown overlay group')
+        chosen = normalize(value, group)
+        placement = dict((load_config().get('overlay') or {}).get('placement') or {})
+        placement[group] = chosen
+        set_setting('overlay', 'placement', placement)
+        return chosen
+
+    def placement_preview(self, width: int = 5120, height: int = 1440, scale: float = 1.99) -> dict:
+        """Sample game geometry without a match; use the last calibrated ROIs
+        and measured group sizes when the running overlay has published them."""
+        from .placement import place, settings, stack
+
+        width, height = max(640, min(16384, int(width))), max(480, min(8640, int(height)))
+        scale = max(.5, min(4, float(scale)))
+        cfg = load_config()
+        context = {}
+        try:
+            context = json.loads((data_dir() / 'overlay-placement.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            pass
+        actual = context.get('window') == [width, height] and context.get('scale') == scale
+        # Representative reserved regions, not a calibration. The live renderer
+        # always uses cap.rects; the hub labels this simulation explicitly.
+        rects = context['capture'] if actual else [
+            (0, height-round(240*scale), round(260*scale), round(240*scale)),
+            (width//2-round(90*scale), 0, round(180*scale), round(130*scale))]
+        kp = scale * (cfg.get('build_order') or {}).get('scale', 1)
+        build_size = context.get('build_size') if actual else None
+        b = place((width, height), tuple(build_size or (round(300*kp)+1, round(350*kp))),
+                  settings(cfg, 'build'), scale, rects)
+        sizes = context.get('alert_sizes') if actual else None
+        a = stack((width, height), sizes or [(round(350*scale), round(52*scale))]*2,
+                  settings(cfg, 'alerts'), scale, rects + ([b.rect] if b.rect else []), capture_rects=rects)
+        return {'width': width, 'height': height, 'alerts': a.rects, 'build': b.rect,
+                'capture': rects, 'adjusted': a.adjusted or b.adjusted,
+                'live_adjusted': bool(context.get('adjusted')) if actual else False,
+                'calibrated': actual}
+
     def save_settings(self, values: dict) -> dict:
         defaults = json.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
         overrides = diff(defaults, values)

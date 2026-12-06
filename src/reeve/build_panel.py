@@ -19,6 +19,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from PIL import Image, ImageTk
 
@@ -87,6 +88,10 @@ class BuildPanel:
         self._k, self._look = 1.0, {}
         self._images: dict[tuple, ImageTk.PhotoImage] = {}
         self._fonts: dict[tuple, tkfont.Font] = {}
+        self.placement: Callable | None = None  # measured size -> safe rectangle
+        self.bounds: tuple[int, int, int, int] | None = None
+        self._measure = tk.Canvas(root, highlightthickness=0)
+        self._measure_sig, self._sizes = None, []
 
     def set_effects(self, effects) -> None:
         self.stack.effects = self.rally_stack.effects = effects
@@ -97,6 +102,7 @@ class BuildPanel:
     def hide(self) -> None:
         self.stack.clear()
         self.rally_stack.clear()
+        self.bounds = None
 
     def update(self, tracker, origin: tuple[int, int], game_width: int, margin: int, top: int, k: float,
                look: dict, show_prev: bool = True, show_next: bool = True, controls: bool = False,
@@ -123,6 +129,37 @@ class BuildPanel:
         self._k, self._look = k, look
         gap, sig = round(5 * k), (round(k, 3), tuple(sorted(look.items())))
         rally_card = RallyCard(f"{bid}:rally:{rally}", rally) if rally else None
+        if self.placement is not None:
+            # Measure with the same painter/fonts as the real cards, caching
+            # until content or appearance changes. No temporary visible window.
+            measure_sig = (repr(steps), rally, controls, sig)
+            if measure_sig != self._measure_sig:
+                sizes = []
+                for item in steps + ([rally_card] if rally_card else []):
+                    self._measure.delete("all")
+                    w, h = self._paint_card(self._measure, item, 0, 0)
+                    sizes.append((w+1, h+1))
+                self._measure_sig, self._sizes = measure_sig, sizes
+            sizes = self._sizes
+            step_sizes = sizes[:len(steps)]
+            row = row_height(k)+gap if rally or controls else 0
+            width = max([round(WIDTH*k)+1, *[w for w, h in sizes]])
+            height = row + sum(h for w, h in step_sizes) + gap*max(0, len(steps)-1)
+            rect = self.placement((width, height))
+            if rect is None:
+                self.hide()
+                return None
+            self.bounds = rect
+            left, top, width, height = rect
+            game_width, margin = left+width, 0
+            self.rally_stack.layout = lambda measured: [(left+width-w, top, w, h) for w, h in measured]
+            def step_layout(measured, top=top):
+                y, rects = top+row, []
+                for w, h in measured:
+                    rects.append((left+width-w, y, w, h))
+                    y += h+gap
+                return rects
+            self.stack.layout = step_layout
         self.rally_stack.update([rally_card] if rally_card else [], origin, margin, top, gap, None, sig,
                                 right=game_width)
         if rally or controls:
@@ -130,7 +167,7 @@ class BuildPanel:
         self.stack.update(steps, origin, margin, top, gap, None, sig, right=game_width)
         shown = self.rally_stack.cards.get(rally_card.id) if rally_card else None
         # A right-side card's window reaches the game's edge: it starts w from it.
-        return game_width - shown.w if shown else None
+        return (shown.x if shown.x is not None else game_width - shown.w) if shown else None
 
     def _paint_card(self, c: tk.Canvas, card, x: int, y: int) -> tuple[int, int]:
         if isinstance(card, RallyCard):
@@ -312,7 +349,8 @@ class StepControls:
             self.win.withdraw()
         self._sig = None
 
-    def update(self, tracker, center: int, top: int, k: float, look: dict, max_right: int | None = None) -> int:
+    def update(self, tracker, center: int, top: int, k: float, look: dict, max_right: int | None = None,
+               min_left: int | None = None) -> int:
         """Centered on `center` (screen x) at `top`, in the panel's top row (as
         tall as the rally card), never past `max_right` (the rally card's left
         edge, less a gap). Returns its width, 0 when hidden."""
@@ -321,7 +359,7 @@ class StepControls:
             return 0
         self._ensure()
         n = len(tracker.build.steps)
-        sig = (tracker.index, n, center, top, max_right, round(k, 3), tuple(sorted(look.items())))
+        sig = (tracker.index, n, center, top, max_right, min_left, round(k, 3), tuple(sorted(look.items())))
         if sig == self._sig:
             return self._width
         self._sig = sig
@@ -345,6 +383,9 @@ class StepControls:
         left = center - width // 2
         if max_right is not None:
             left = min(left, max_right - width)
+        if min_left is not None and left < min_left:
+            self.hide()
+            return 0
         self.win.geometry(f"{width}x{height}+{left}+{top}")
         self.win.deiconify()
         return width

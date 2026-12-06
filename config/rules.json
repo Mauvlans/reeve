@@ -83,6 +83,10 @@
   "overlay": {
     "_doc": "show_in_recordings: the alert cards appear in screen recordings, clips and streams (the debug view never does). animation: how a card appears (enter), leaves (exit) and moves into place (move): none, short_fade, long_fade or slide (in from and out to the left edge; for move, up or down to the new place).",
     "show_in_recordings": true,
+    "placement": {
+      "alerts": {"anchor": "top-left", "x": 0, "y": 0},
+      "build": {"anchor": "top-right", "x": 0, "y": 0}
+    },
     "animation": {
       "enter": "slide",
       "exit": "long_fade",
