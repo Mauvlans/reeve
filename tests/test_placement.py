@@ -70,6 +70,20 @@ def test_invalid_values_fall_back_and_reject_nonfinite():
     assert place((1920, 1080), (300, 100), {'anchor': 'bogus', 'x': float('nan'), 'y': 'bad'}, 1).rect == (16, 173, 300, 100)
 
 
+def test_preview_uses_exact_last_calibration_without_guessing_scale(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setenv('REEVE_HOME', str(tmp_path))
+    from reeve.hub import HubApi
+    context = {'window': [5120, 1440], 'scale': 1.987654, 'capture': [[0, 1000, 500, 440], [2500, 0, 120, 200]],
+               'build_size': [600, 700], 'alert_sizes': [[650, 100], [400, 100]], 'adjusted': True}
+    (tmp_path / 'overlay-placement.json').write_text(json.dumps(context))
+    result = HubApi().placement_preview()
+    assert result['calibrated']
+    assert result['capture'] == context['capture']
+    assert result['live_adjusted']
+    assert result['build'][2:] == (600, 700)
+
+
 def test_hub_round_trip_and_preview(monkeypatch, tmp_path):
     monkeypatch.setenv('REEVE_HOME', str(tmp_path))
     from reeve.hub import HubApi

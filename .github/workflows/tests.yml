@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main, unstable]
+    branches: [main, unstable, stacy/overlay-placement]
   pull_request:
     branches: [main, unstable]
 

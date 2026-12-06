@@ -184,19 +184,22 @@ class HubApi:
         set_setting('overlay', 'placement', placement)
         return chosen
 
-    def placement_preview(self, width: int = 5120, height: int = 1440, scale: float = 1.99) -> dict:
+    def placement_preview(self, width: int = 0, height: int = 0, scale: float = 0) -> dict:
         """Sample game geometry without a match; use the last calibrated ROIs
         and measured group sizes when the running overlay has published them."""
         from .placement import place, settings, stack
 
-        width, height = max(640, min(16384, int(width))), max(480, min(8640, int(height)))
-        scale = max(.5, min(4, float(scale)))
         cfg = load_config()
         context = {}
         try:
             context = json.loads((data_dir() / 'overlay-placement.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             pass
+        if not width or not height:
+            width, height = context.get('window', [5120, 1440])
+            scale = context.get('scale', 1.99)
+        width, height = max(640, min(16384, int(width))), max(480, min(8640, int(height)))
+        scale = max(.5, min(4, float(scale)))
         actual = context.get('window') == [width, height] and context.get('scale') == scale
         # Representative reserved regions, not a calibration. The live renderer
         # always uses cap.rects; the hub labels this simulation explicitly.
@@ -210,7 +213,7 @@ class HubApi:
         sizes = context.get('alert_sizes') if actual else None
         a = stack((width, height), sizes or [(round(350*scale), round(52*scale))]*2,
                   settings(cfg, 'alerts'), scale, rects + ([b.rect] if b.rect else []), capture_rects=rects)
-        return {'width': width, 'height': height, 'alerts': a.rects, 'build': b.rect,
+        return {'width': width, 'height': height, 'scale': scale, 'alerts': a.rects, 'build': b.rect,
                 'capture': rects, 'adjusted': a.adjusted or b.adjusted,
                 'live_adjusted': bool(context.get('adjusted')) if actual else False,
                 'calibrated': actual}

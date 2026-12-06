@@ -501,7 +501,9 @@ class Overlay:
             safe = (stable and not result.adjusted and settings(self.live.rules.config, "build") == defaults("build")
                     and (old is None or old[:2] == result.rect[:2]))
             self.build_panel.stack.safe_motion = self.build_panel.rally_stack.safe_motion = safe
-            if result.rect != self.build_panel.bounds:
+            from .placement import overlaps
+            if result.rect and any(overlaps((c.x or 0, round(c.y), c.w, c.h), result.rect)
+                                   for c in [*self.cards.cards.values(), *self.cards.leaving]):
                 self.cards.clear()  # no old alerts under the newly positioned group
             return result.rect
         self.build_panel.placement = locate
