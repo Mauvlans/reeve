@@ -32,6 +32,21 @@ uv run reeve report [session]           # rewrite a report (default: latest matc
 uv run reeve migrate                    # move sessions recorded in ./sessions into the data folder
 ```
 
+## Clock-independent reports (personal fork)
+
+`reeve report <session>` also repairs a recording containing several games.
+The original log is preserved. Each match gets `matches/NNN/log.jsonl`,
+`summary.json` and `report.html`; the root report links to them and the root
+summary contains a `matches` array. Single-game recordings still use the
+original root files. `build_timelines()` is the offline multi-match API;
+`build_timeline()` refuses to silently combine several games.
+
+When the first HUD reading has population 1–12 and no readable clock, elapsed
+wall time starts at that reading. Reports label it estimated; pauses and gaps
+are included. Starting midgame without a clock does not invent a match start.
+The real ultrawide fixture contains no visible timer, so positive ultrawide
+clock recognition still needs a full frame with the timer visible.
+
 ## Build and release
 Building the installer also needs [Inno Setup 6](https://jrsoftware.org/isdl.php).
 
