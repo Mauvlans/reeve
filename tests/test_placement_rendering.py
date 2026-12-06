@@ -10,7 +10,18 @@ from reeve.placement import place, stack, defaults
 
 
 @pytest.fixture
-def root():
+def root(monkeypatch):
+    import sys
+    if sys.platform != 'win32':
+        # Linux Tk cannot configure a Windows color key. Ignore only that
+        # option; window sizes, positions, painters and animation are real.
+        original = tk.Wm.wm_attributes
+        def attributes(self, *args, **kwargs):
+            if args and args[0] == '-transparentcolor':
+                return ''
+            return original(self, *args, **kwargs)
+        monkeypatch.setattr(tk.Wm, 'wm_attributes', attributes)
+        monkeypatch.setattr(tk.Wm, 'attributes', attributes)
     try:
         r = tk.Tk()
     except tk.TclError:
@@ -42,6 +53,22 @@ def test_cards_consume_live_layout_and_jump_without_unsafe_motion(root):
     assert not cards.tweens
     cards.update([], (-32000,-32000), 16, 173, 6, None, 'look')
     assert not cards.cards and not cards.leaving
+
+
+def test_unadjusted_default_keeps_move_and_exit_effects(root):
+    def paint(c, alert, x, y):
+        return x+100, y+30
+    cards = CardStack(root, '#010203', lambda w: 0, paint)
+    cards.effects = {'enter': 'none', 'move': 'slide', 'exit': 'long_fade'}
+    cards.layout = lambda sizes: stack((1920,1080), sizes, defaults('alerts'), 1).rects
+    cards.safe_motion = True
+    alerts = [SimpleNamespace(id=i, severity='warn', text=i) for i in ('a','b')]
+    cards.update(alerts, (-32000,-32000), 16, 173, 6, None, 'look')
+    cards.update(alerts[1:], (-32000,-32000), 16, 173, 6, None, 'look')
+    assert cards.cards['b'].target == 173 and cards.cards['b'].y > 173
+    assert cards.leaving and any(prop == 'y' for _,prop in cards.tweens)
+    assert any(prop == 'alpha' for _,prop in cards.tweens)
+    cards.clear()
 
 
 def test_build_group_uses_measured_size_and_preserves_row_offsets(root):

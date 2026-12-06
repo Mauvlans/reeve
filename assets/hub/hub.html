@@ -570,7 +570,7 @@ function placementSection() {
   }).join("");
   return `<section class="group" id="placement"><header><h3>${tr("Overlay placement")}</h3></header>
     <p class="usage">${tr("Positive offsets move right/down. Top starts at 16% height; bottom alerts stack up. Changes save immediately.")}</p>${fields}
-    <div class="row"><label>${tr("Preview game size")}</label><select id="place-size"><option value="last">${tr("Last calibration (if available)")}</option><option value="5120,1440,1.99">5120 × 1440 · 1.99×</option><option value="2560,1440,2">2560 × 1440 · 2×</option><option value="1920,1080,1.5">1920 × 1080 · 1.5×</option></select></div>
+    <div class="row"><label>${tr("Preview game size")}</label><select id="place-size"><option value="last">${tr("Last calibration")}</option><option value="5120,1440,1.99">5120 × 1440 · 1.99×</option><option value="2560,1440,2">2560 × 1440 · 2×</option><option value="1920,1080,1.5">1920 × 1080 · 1.5×</option></select></div>
     <button type="button" id="place-preview">${tr("Preview")}</button>
     <p class="usage" id="place-note" role="status"></p>
     <div id="place-stage" style="position:relative;overflow:hidden;width:100%;background:#4f5d3f"></div>
