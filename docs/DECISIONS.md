@@ -2,6 +2,30 @@
 
 A short record of each choice and its rationale, so that it can be questioned and revised.
 
+## Personal-fork phase 1: missing clocks and multi-match recordings
+
+- A visible starting population (1–12) establishes an elapsed-time origin when
+  the game clock cannot be read. Reports explicitly mark any extrapolated time
+  as estimated. Keep raw readings unchanged; the effective clock is separate.
+- The real 5120×1440 / scale 1.99 top audit crop contains an Age IV numeral and
+  unit health bars, but **no visible timer**. Its two logged clock strings are
+  not ground truth. No resolution-specific anchor/crop correction is justified
+  by this evidence; a full frame with a visible timer is needed to establish
+  whether the timer is disabled or outside the captured ROI.
+- A starting-population reset after population >25 splits a recording without
+  depending on clock OCR. A returning starting population after ≥120 seconds
+  also splits; short pauses do not. Live HUD absence ends recording at 120
+  seconds (rather than the old 600 seconds).
+- Offline multi-game recordings retain their original log and generate
+  `matches/NNN/{log.jsonl,summary.json,report.html}` plus an index and a
+  `matches` array at the root. Single-match report files keep their format.
+  Historical audit frames keyed by the broken clock are deliberately omitted
+  from split reports rather than assigned to the wrong game.
+- Checkpoints retain the existing two-read state confirmation. G1's 10-minute
+  idle-villager transition is an explicit discrepancy, not a reason to replace
+  the player's observed data with fabricated counts.
+
+
 | Date | Decision | Reason |
 |------|----------|--------|
 | 2026-10-28 | Python 3.13 + tkinter drawn on a Canvas (no native widgets) | Lowest possible RAM (~30 MB). The Canvas allows a modern look without Qt/Electron. |

@@ -51,17 +51,20 @@ def match_summaries(days: float | None = None) -> list[dict]:
             digest = None
             if summary.exists() and summary.stat().st_mtime >= log.stat().st_mtime:
                 digest = json.loads(summary.read_text(encoding="utf-8"))
-            if (digest is None or "civ" not in digest   # missing, stale, or written before the civilization was
-                    or any("critical" not in p for p in digest.get("problems", {}).values())):   # or the critical time
+            if (digest is None or ("matches" not in digest and "clock_source" not in digest)
+                    or ("matches" not in digest and "civ" not in digest)
+                    or any("critical" not in p for p in digest.get("problems", {}).values())):
                 digest = write_summary(s)
         except Exception:  # a broken log must not hide the others
             continue
-        if not digest.get("duration"):   # no game time read: not a match
-            continue
-        digest["started"] = _session_label(s.name)   # in the current language
-        digest["has_report"] = (s / "report.html").exists()
-        digest["flag"] = _flag(digest.get("civ"))
-        out.append(digest)
+        for match in digest.get("matches", [digest]):
+            if not match.get("duration"):
+                continue
+            if "matches" not in digest:
+                match["started"] = _session_label(s.name)
+            match["has_report"] = (s / match.get("report", "report.html")).exists()
+            match["flag"] = _flag(match.get("civ"))
+            out.append(match)
     return out
 
 

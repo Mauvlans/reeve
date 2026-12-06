@@ -168,3 +168,34 @@ def test_a_match_at_the_same_ui_scale_is_found_at_once(monkeypatch, tmp_path):
     steps, probes = _menu_then_match(monkeypatch, tmp_path, frames)
     assert steps[0] == "reading" and steps[-2] == "waiting" and steps[-1] == "reading"
     assert probes[-1] == probes[-2]
+
+
+def test_starting_population_splits_live_games_without_clock(monkeypatch, tmp_path):
+    a = np.asarray(Image.open(FIXTURES / "720p_0217.png").convert("RGB"))
+    populations = iter([9, 9, 40, 40, 7, 7, 8, 8])
+    real = live.read_frame
+
+    def read(buf, match, civ=None):
+        f = real(buf, match, civ=civ)
+        f.values.update(clock=None, pop=(next(populations), 100))
+        return f
+
+    monkeypatch.setattr(live, "find_game_window", lambda: _FakeWin(1, "AoE4", 0, 0, 1280, 720))
+    monkeypatch.setattr(capm.Capture, "full", lambda self, _w: a)
+    monkeypatch.setattr(capm.Capture, "grab", lambda self, _w: a)
+    monkeypatch.setattr(live, "read_frame", read)
+    clock = {"now": 0.0}
+    monkeypatch.setattr(live.time, "monotonic", lambda: clock["now"])
+    reader = live.LiveReader(2.0, sessions_dir=tmp_path)
+    states = []
+    for _ in range(8):
+        states.append(reader.step().state.clock)
+        clock["now"] += 2
+    reader.close()
+    assert states == [0, 2, 4, 6, 0, 2, 4, 6]
+    assert len(list(tmp_path.iterdir())) == 2
+    for session in tmp_path.iterdir():
+        import json
+        summary = json.loads((session / "summary.json").read_text())
+        assert summary["clock_source"] == "estimated"
+        assert summary["duration"] == 6

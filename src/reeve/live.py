@@ -23,15 +23,15 @@ from PIL import Image
 from .anchor import MIN_SCORE, AnchorMatch, panel_state
 from .capture import Capture
 from .income import Income, IncomeTracker
+from .matches import HIDDEN_END_S, MatchClock
 from .reader import Frame, read_frame
 from .rules import Alert, RuleEngine
 from .state import GameState, StateTracker
 from .window import GameWindow, find_game_window
 
 MAX_FAIL_SHOTS = 30  # failure images saved per match
-# Panel hidden for longer than this = end of match. Long, since a pause or a
-# menu must not split a match; a new match is told by the clock going back.
-HIDDEN_END_S = 600
+# Sustained absence ends a match; short menus still resume it.
+# Starting-pop resets also split games when the clock is unavailable.
 REPORT_AFTER_S = 10  # a match not being read for this long gets its report written (end screen, menu, alt-tab)
 MIN_CONTRAST = 0.7   # anchor contrast ÷ template contrast: game ~0.88; menu/veil 0.03–0.38
 DOUBT_BAND = (0.55, 0.72)  # queue score in this band: save the image for analysis
@@ -86,6 +86,7 @@ class LiveReader:
         self.income = IncomeTracker()
         self._last_frame_clock: int | None = None
         self._build_step: tuple | None = None   # (build id, step index) last logged
+        self._clock = MatchClock()
         self._match_clock: int | None = None    # latest game clock of the open match
         self.readings = 0
         self._idle_since: float | None = None   # when the open match stopped being read
@@ -109,6 +110,7 @@ class LiveReader:
             self._last_frame_clock = None
             self._build_step = None
             self._match_clock = None
+            self._clock = MatchClock()
             self.readings = 0
             events.append(f"recording to {self.session}")
 
@@ -259,7 +261,12 @@ class LiveReader:
         self.fails = self.fails + 1 if len(bad) > 3 else 0
 
         wall = time.monotonic()
-        state = self.tracker.update(f.values, wall)
+        if self._clock.boundary(f.values, wall):
+            self._write({"event": "pop_reset", "to": f.values.get("pop")})
+            self.close(events)
+            self._open_session(events)
+        effective = dict(f.values, clock=self._clock.update(f.values, wall))
+        state = self.tracker.update(effective, wall)
         if (self._match_clock is not None and state.clock is not None
                 and state.clock < self._match_clock - NEW_MATCH_BACK_S):
             # Restarted, or a new match began before the old one was closed:
@@ -267,7 +274,8 @@ class LiveReader:
             self._write({"event": "clock_reset", "from": self._match_clock, "to": state.clock})
             self.close(events)
             self._open_session(events)
-            state = self.tracker.update(f.values, wall)
+            effective = dict(f.values, clock=self._clock.update(f.values, wall))
+            state = self.tracker.update(effective, wall)
         if state.clock is not None:
             self._match_clock = state.clock
         transitions = self.rules.evaluate(state, wall, self.tracker.latest())
@@ -284,6 +292,7 @@ class LiveReader:
             "anchor": [match.x, match.y, round(match.scale, 3), round(match.score, 3)],
             "ms": round(grab_ms + read_ms, 1),
             "grab_ms": round(grab_ms, 1),
+            "clock_source": "estimated" if self._clock.estimated else "observed",
             "state": state.to_dict(),
             "income": income.to_dict(),
         })
