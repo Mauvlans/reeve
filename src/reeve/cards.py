@@ -89,6 +89,7 @@ class Card:
         self.stack = stack
         self.sig = None
         self.w = self.h = 0
+        self.x: int | None = None  # safe layout: tight game-relative window
         self.y = 0.0            # top, relative to the game window
         self.target = 0         # where it is going (equals y when still)
         self.alpha = 1.0
@@ -99,10 +100,11 @@ class Card:
         c = self.canvas
         c.delete("all")
         right = self.stack.side == "right"
-        x1, y1 = self.stack.paint(c, alert, 0 if right else self.stack.x0, 0)
+        tight = self.stack.layout is not None
+        x1, y1 = self.stack.paint(c, alert, 0 if right or tight else self.stack.x0, 0)
         self.h = y1 + 1
         # The window reaches the stack's edge of the game: x0 is the margin there.
-        self.w = x1 + 1 + (self.stack.x0 if right else 0)
+        self.w = x1 + 1 + (self.stack.x0 if right and not tight else 0)
         c.configure(width=x1 + 1, height=self.h)
         self.sig = sig
         self.place()
@@ -110,6 +112,8 @@ class Card:
     def place(self) -> None:
         left, top = self.stack.origin
         x = left + self.stack.right - self.w if self.stack.side == "right" else left
+        if self.x is not None:
+            x = left + self.x
         self.win.geometry(f"{self.w}x{self.h}+{x}+{top + round(self.y)}")
 
     def set_y(self, y: float) -> None:
@@ -157,6 +161,8 @@ class CardStack:
         self.origin = (0, 0)
         self.x0 = 0
         self._running = False
+        self.layout: Callable | None = None  # sizes -> safe (x, y, w, h) rectangles
+        self.safe_motion = False  # legacy defaults only, with a verified safe path
 
     # --- public -----------------------------------------------------------
     def windows(self) -> list[int]:
@@ -172,6 +178,12 @@ class CardStack:
             self.origin, self.x0, self.right = origin, x0, right
             for c in self.cards.values():
                 c.sig = None                      # repaint at the new place
+        if self.layout is not None:
+            # No stale exiting cards at an old location after a settings change.
+            for c in list(self.leaving):
+                self._cancel(c)
+                c.destroy()
+            self.leaving.clear()
         wanted = {a.id: a for a in alerts}
         for aid in [aid for aid in self.cards if aid not in wanted]:
             self._exit(self.cards.pop(aid), now)
@@ -184,7 +196,20 @@ class CardStack:
             if card.sig != sig:
                 card.paint(a, sig)
         ordered = [self.cards.get(a.id) or fresh[a.id] for a in alerts]
-        ys = stack_layout([c.h for c in ordered], top, gap, limit)
+        if self.layout is not None:
+            rects = self.layout([(c.w, c.h) for c in ordered])
+            ys = [r[1] for r in rects]
+            for card, rect in zip(ordered, rects):
+                if card.x != rect[0] or (card.target != rect[1] and not self.safe_motion):
+                    # Jump safely: a motion path could cross a capture region.
+                    self._cancel(card)
+                    card.x = rect[0]
+                    card.set_dx(0)
+                    card.set_alpha(1)
+                    card.target = rect[1]
+                    card.set_y(rect[1])
+        else:
+            ys = stack_layout([c.h for c in ordered], top, gap, limit)
         for a, card, y in zip(alerts, ordered, ys):
             if a.id in fresh:
                 self.cards[a.id] = card
@@ -227,7 +252,7 @@ class CardStack:
                 self.leaving.remove(card)
             card.destroy()
 
-        effect = self.effects["exit"]
+        effect = "none" if self.layout is not None and not self.safe_motion else self.effects["exit"]
         if effect == "slide":
             self._tween(card, "dx", card.set_dx, card.dx, self._away(card), now, DURATION_S["slide"], gone)
         elif effect in ("short_fade", "long_fade"):

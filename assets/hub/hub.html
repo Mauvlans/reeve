@@ -556,6 +556,62 @@ async function playPreview(moment) {
   }
 }
 
+const PLACEMENT_ANCHORS = [
+  ["top-left", N_("Top left")], ["top-center", N_("Top center")], ["top-right", N_("Top right")],
+  ["middle-left", N_("Middle left")], ["middle-center", N_("Middle center")], ["middle-right", N_("Middle right")],
+  ["bottom-left", N_("Bottom left")], ["bottom-center", N_("Bottom center")], ["bottom-right", N_("Bottom right")]
+];
+function placementSection() {
+  const groups = [["alerts", N_("Alert cards"), "top-left"], ["build", N_("Build panel group"), "top-right"]];
+  const fields = groups.map(([group, label, anchor]) => {
+    const p = cfg.overlay?.placement?.[group] || { anchor, x: 0, y: 0 };
+    return `<div class="row"><label>${tr(label)}</label><select data-place="${group}" data-axis="anchor" aria-label="${tr(label)}">${PLACEMENT_ANCHORS.map(([a,l]) => `<option value="${a}" ${a === p.anchor ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></div>
+      ${["x", "y"].map(axis => `<div class="row"><label>${tr(axis === "x" ? N_("X offset (%)") : N_("Y offset (%)"))}</label><input type="number" min="-100" max="100" step="0.5" data-place="${group}" data-axis="${axis}" value="${p[axis] || 0}" aria-label="${tr(label)} ${axis.toUpperCase()}"></div>`).join("")}`;
+  }).join("");
+  return `<section class="group" id="placement"><header><h3>${tr("Overlay placement")}</h3></header>
+    <p class="usage">${tr("Positive offsets move right/down. Top starts at 16% height; bottom alerts stack up. Changes save immediately.")}</p>${fields}
+    <div class="row"><label>${tr("Preview game size")}</label><select id="place-size"><option value="last">${tr("Last calibration")}</option><option value="5120,1440,1.99">5120 × 1440 · 1.99×</option><option value="2560,1440,2">2560 × 1440 · 2×</option><option value="1920,1080,1.5">1920 × 1080 · 1.5×</option></select></div>
+    <button type="button" id="place-preview">${tr("Preview")}</button>
+    <p class="usage" id="place-note" role="status"></p>
+    <div id="place-stage" style="position:relative;overflow:hidden;width:100%;background:#4f5d3f"></div>
+    <p class="usage">${tr("Sample layout; shaded regions are reserved for reading. Live calibration uses the actual capture regions and card sizes.")}</p></section>`;
+}
+let placementSerial = 0;
+let placementSave = Promise.resolve();
+async function refreshPlacement() {
+  const stage = $("#place-stage");
+  if (!stage) return;
+  const serial = ++placementSerial;
+  const size = $("#place-size").value;
+  const p = await api().placement_preview(...(size === "last" ? [] : size.split(",").map(Number)));
+  const w = p.width, h = p.height, k = p.scale;
+  if (serial !== placementSerial || !stage.isConnected) return;
+  const factor = stage.clientWidth / w;
+  stage.style.height = `${h*factor}px`;
+  const style = r => `position:absolute;box-sizing:border-box;left:${r[0]*factor}px;top:${r[1]*factor}px;width:${r[2]*factor}px;height:${r[3]*factor}px;overflow:hidden;`;
+  stage.innerHTML = p.capture.map(r => `<div style="${style(r)}background:#b4292988;border:1px solid #e5484d"></div>`).join("") +
+    p.alerts.map((r,i) => `<div class="pcard" style="${style(r)}font-size:${Math.max(6,17*k*factor)}px;padding:${4*k*factor}px;--sev:var(--${i ? 'info' : 'critical'})">${PREVIEW()[i % 2][2]}</div>`).join("") +
+    (p.build ? `<div style="${style(p.build)}background:var(--card,var(--panel));color:var(--ink);border-left:3px solid var(--accent);font-size:${Math.max(6,13*k*factor)}px">${tr("Build panel group")}<br>‹ 2 / 14 ›<br>II · 3:00<br>6 · 4 · 0 · 0<br>III · 8:00</div>` : "");
+  $("#place-note").textContent = (p.adjusted || p.live_adjusted) ? tr("Placement adjusted or hidden to stay inside the game and avoid reading regions or the other overlay group.") : tr("Placement fits. Preview is a simulation unless the selected size matches the last calibration.");
+}
+function bindPlacement() {
+  document.querySelectorAll("[data-place]").forEach(el => el.addEventListener("change", async () => {
+    const group = el.dataset.place;
+    const fields = [...document.querySelectorAll(`[data-place="${group}"]`)];
+    const value = Object.fromEntries(fields.map(f => [f.dataset.axis, f.dataset.axis === "anchor" ? f.value : Number(f.value)]));
+    placementSave = placementSave.catch(() => {}).then(async () => {
+      const saved = await api().set_overlay_placement(group, value);
+      cfg.overlay = { ...(cfg.overlay || {}), placement: { ...(cfg.overlay?.placement || {}), [group]: saved } };
+      await refreshPlacement();
+    });
+    try { await placementSave; }
+    catch (error) { $("#place-note").textContent = String(error); }
+  }));
+  $("#place-preview").addEventListener("click", refreshPlacement);
+  $("#place-size").addEventListener("change", refreshPlacement);
+  refreshPlacement();
+}
+
 function appearance() {
   const a = cfg.appearance || { theme: "age", corners: "rounded" };
   const cards = Object.entries(themeList).map(([id, th]) => {
@@ -664,6 +720,7 @@ async function showSettings() {
   let h = `<h2>${tr("Settings")}</h2><p class="lede">${tr("Changes apply to the running overlay within a few seconds. Only what differs from the defaults is saved.")}</p>`;
   h += languageSection();
   h += appearance();
+  h += placementSection();
   h += buildsSection();
   const group = g => {
     const v = cfg[g.key];
@@ -710,6 +767,7 @@ async function showSettings() {
   bindLanguage();
   bindAppearance();
   bindBuildsSection();
+  bindPlacement();
   bindUpdateActions();
   $("#add-sound").addEventListener("click", () => $("#sound-file").click());
   $("#sound-file").addEventListener("change", e => addSound(e.target.files[0]));

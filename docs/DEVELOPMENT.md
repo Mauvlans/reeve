@@ -66,6 +66,31 @@ Work goes to `unstable`; `main` only receives it through a release pull request 
 - `%APPDATA%\reeve\sessions\<start>\` holds each match: `log.jsonl` (one line per reading), `summary.json`, `report.html`, audit frames every 10 s of game time and the crops of doubtful readings.
 - `assets/layout.json` holds the regions of interest in reference coordinates (720p, UI 100%) relative to the anchor; nothing is tied to a resolution.
 
+## Overlay placement
+
+Settings → Overlay placement saves independent anchors and percentage offsets
+for alert cards and the whole build group. Positive X/Y moves right/down.
+Top anchors start at the existing 16% of window height, middle anchors center
+the group, and bottom alert anchors stack upward. Defaults retain the old
+coordinates, scaled edge margins and alert cutoff.
+
+`placement.py` is pure geometry. It finds the nearest safe position against
+all actual `Capture.rects`, then places alerts around the build group. An
+oversized build group is hidden; trailing alerts are trimmed if necessary.
+The hub reports adjustments and renders sample cards in a scaled game view,
+so no match is needed. Its simulated reserved regions are explicitly labeled;
+when size/scale matches the last calibration it uses the real regions and
+measured sizes from `overlay-placement.json` in the data folder. That small
+snapshot is atomically replaced only when geometry changes. Settings apply on
+the existing live config reload, within a few seconds.
+
+Cards use tight, clipping windows at configurable positions. Enter effects
+remain available; configurable/adjusted positions jump on movement and remove
+exits immediately so animations cannot sweep across protected regions. The
+unadjusted defaults retain move/exit effects while calibration is unchanged
+and the full vertical path is safe. The debug HUD remains
+capture-excluded and its diagnostic alert list stays attached to the HUD.
+
 ## Translations
 Player-facing text is written in English in the code and wrapped in `t("...")` (`tn(one, many, n)` for counts, `N_("...")` for a label translated where it is shown); the hub and the report's JavaScript use `tr()` / `trn()`, and the report's static HTML `{{t:...}}`. `assets/i18n/<code>.json` maps each English text to its translation; placeholders are `{name}` on both sides. `tests/test_i18n.py` fails on a text missing from a translation, a changed placeholder or a stale entry. A new language is a JSON file plus an entry in `i18n.LANGUAGES` (and `i18n.WINDOWS` for the automatic choice). The CLI, the debug view and the logs stay in English.
 
