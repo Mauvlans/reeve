@@ -38,7 +38,7 @@ def test_real_session_produces_six_match_reports(tmp_path):
 
 
 def test_real_ultrawide_crop_has_no_clock_and_uses_estimated_time(tmp_path):
-    # This is the actual 299x263 top capture, not a rendered font fixture.
+    # This is the actual 299x262 top capture, not a rendered font fixture.
     rgb = np.asarray(Image.open(FIXTURES / "ultrawide_top_01342.jpg").convert("RGB"))
     _clock_y_hint.clear()
     # Original ROI starts at reference y=60, capture at y=12 and x=-75.

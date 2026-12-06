@@ -7,7 +7,7 @@ and alert events were removed; no personal paths, accounts or credentials are
 included. The full log is replayed separately during verification.
 
 `ultrawide_top_01342.jpg` is the unmodified saved top-center audit capture
-(299x263 pixels), obtained read-only. It shows Age IV and unit health bars,
+(299x262 pixels), obtained read-only. It shows Age IV and unit health bars,
 **not a visible clock**. Do not label it as a positive 22:22 OCR example: the
 logged `2222` is not supported by these pixels. The fixture exercises rejecting
 an unreadable crop and the elapsed-time fallback, not a successful clock read.
