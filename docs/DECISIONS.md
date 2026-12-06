@@ -2,6 +2,30 @@
 
 A short record of each choice and its rationale, so that it can be questioned and revised.
 
+## Personal-fork phase 1: missing clocks and multi-match recordings
+
+- A visible starting population (1–12) establishes an elapsed-time origin when
+  the game clock cannot be read. Reports explicitly mark any extrapolated time
+  as estimated. Keep raw readings unchanged; the effective clock is separate.
+- The real 5120×1440 / scale 1.99 top audit crop contains an Age IV numeral and
+  unit health bars, but **no visible timer**. Its two logged clock strings are
+  not ground truth. No resolution-specific anchor/crop correction is justified
+  by this evidence; a full frame with a visible timer is needed to establish
+  whether the timer is disabled or outside the captured ROI.
+- A starting-population reset after population >25 splits a recording without
+  depending on clock OCR. A returning starting population after ≥120 seconds
+  also splits; short pauses do not. Live HUD absence ends recording at 120
+  seconds (rather than the old 600 seconds).
+- Offline multi-game recordings retain their original log and generate
+  `matches/NNN/{log.jsonl,summary.json,report.html}` plus an index and a
+  `matches` array at the root. Single-match report files keep their format.
+  Historical audit frames keyed by the broken clock are deliberately omitted
+  from split reports rather than assigned to the wrong game.
+- Checkpoints retain the existing two-read state confirmation. G1's 10-minute
+  idle-villager transition is an explicit discrepancy, not a reason to replace
+  the player's observed data with fabricated counts.
+
+
 | Date | Decision | Reason |
 |------|----------|--------|
 | 2026-12-06 | Window-relative overlay placement: nine anchors and signed percentage offsets independently for alerts and the build group; top anchors retain the historical 16%-height start, with a scaled 16px edge margin. Pure geometry chooses the nearest safe position, gives the build group priority, and trims alerts or hides a group when no safe fit exists. The hub saves placement immediately and previews a scaled game layout without a match; the overlay publishes measured geometry only on change. | Ultrawide players can bring cards into view without per-resolution profiles. Every live placement avoids all capture rectangles (including the clock), the window edges and the other group. Tight card windows clip enter slides; configurable/adjusted positions jump and remove exits immediately rather than animating through protected regions. Default coordinates, cutoff and move/exit effects are preserved when calibration is unchanged and the complete vertical path is safe. A simulated preview labels its representative ROIs until the selected size matches the last calibration. |

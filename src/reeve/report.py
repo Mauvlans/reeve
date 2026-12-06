@@ -25,6 +25,7 @@ from pathlib import Path
 from . import themes
 from .i18n import N_, current, strings, t, tn
 from .income import IncomeTracker
+from .matches import MatchClock, split_matches
 from .paths import ROOT
 from .replay import _wall_seconds
 from .rules import SEVERITIES, RuleEngine, _fmt_clock, load_config
@@ -81,6 +82,21 @@ def build_timeline(log_path: Path, config: dict | None = None) -> dict:
     import bisect
 
     lines = [json.loads(raw) for raw in log_path.read_text(encoding="utf-8").splitlines()]
+    groups = split_matches(lines)
+    if len(groups) > 1:
+        raise ValueError("Multiple matches: use write_report() or build_timelines()")
+    return _build_timeline(log_path, lines, config)
+
+
+def build_timelines(log_path: Path, config: dict | None = None) -> list[dict]:
+    lines = [json.loads(raw) for raw in log_path.read_text(encoding="utf-8").splitlines()]
+    return [_build_timeline(log_path, group, config) for group in split_matches(lines)]
+
+
+def _build_timeline(log_path: Path, lines: list[dict], config: dict | None = None) -> dict:
+    import bisect
+
+    clock = MatchClock()
     # The build order the match followed (logged as it advanced), not the one in use now.
     step = next((r for r in lines if r.get("event") == "build_step"), None)
     build = {"id": step["build"], "name": step.get("name", ""), "civ": step.get("civ")} if step else None
@@ -116,6 +132,7 @@ def build_timeline(log_path: Path, config: dict | None = None) -> dict:
                 a = backfill[keys[i]]
                 values.update(age=a.age, ageup_progress=a.progress, ageup_builders=a.builders)
         wall = _wall_seconds(row)
+        values["clock"] = clock.update(values, wall)
         s = tracker.update(values, wall)
         if s.clock is None:
             continue
@@ -143,7 +160,8 @@ def build_timeline(log_path: Path, config: dict | None = None) -> dict:
     end = rows[-1]["t"] if rows else 0
     intervals += [a | {"end": end} for a in open_alerts.values()]
     frames = sorted(int(p.stem) for p in (log_path.parent / "frames").glob("[0-9]*.jpg"))
-    return {"rows": rows, "alerts": intervals, "frames": frames, "ages": age_events(rows), "build": build}
+    return {"rows": rows, "alerts": intervals, "frames": frames, "ages": age_events(rows), "build": build,
+            "clock_source": "estimated" if clock.estimated else "observed"}
 
 
 def age_events(rows: list[dict]) -> list[dict]:
@@ -196,7 +214,7 @@ def summarize(tl: dict) -> dict:
     return {
         "duration": rows[-1]["t"] - rows[0]["t"],
         "span": (rows[0]["t"], rows[-1]["t"]),
-        "villagers_at": {m: villagers_at(m) for m in (5, 10, 15)},
+        "villagers_at": {m: villagers_at(m) for m in (5, 10, 15, 20)},
         "peak_idle": max((r["idle"] or 0) for r in rows),
         "final_pop": next(((r["pop"], r["cap"]) for r in reversed(rows) if r["cap"]), (None, None)),
         "ages": tl.get("ages", []),
@@ -217,7 +235,7 @@ def _ledger(s: dict, icons: dict[str, str]) -> str:
       <section class='col'>
         <h2>{t('Overview')}</h2>
         <div class='hero'><b>{_fmt_clock(s['duration'])}</b><span>{t('played, from {start} to {end}', start=_fmt_clock(s['span'][0]), end=_fmt_clock(s['span'][1]))}</span></div>
-        <div class='minis'><img src='{icons.get("villager", "")}' alt='{t('villagers')}' title='{t('Villagers at 5, 10 and 15 minutes')}'>{vil}</div>
+        <div class='minis'><img src='{icons.get("villager", "")}' alt='{t('villagers')}' title='{t('Villagers at 5, 10, 15 and 20 minutes')}'>{vil}</div>
         <div class='pair'><span>{t('Peak idle villagers')}</span><b>{s['peak_idle']}</b></div>
         <div class='pair'><span>{t('Final population')}</span><b>{'–' if pop is None else f'{pop}/{cap}'}</b></div>
         {_ages_html(s['ages'])}
@@ -261,21 +279,60 @@ def _ages_html(ages: list[dict]) -> str:
 
 
 def write_report(session: Path) -> Path:
-    """Writes report.html and summary.json (the small digest the hub lists)."""
-    tl = build_timeline(session / "log.jsonl")
+    """One unchanged-format report per match; multi-match sessions get an index.
+
+    Derived logs live below matches/ so re-rendering them and their audit links
+    never overwrites or mutates the original recording.
+    """
+    log_path = session / "log.jsonl"
+    lines = [json.loads(raw) for raw in log_path.read_text(encoding="utf-8").splitlines()]
+    groups = split_matches(lines)
     out = session / "report.html"
-    out.write_text(render(tl, session.name), encoding="utf-8")
-    write_summary(session, tl)
+    if len(groups) <= 1:
+        tl = _build_timeline(log_path, lines)
+        out.write_text(render(tl, session.name), encoding="utf-8")
+        write_summary(session, tl)
+        return out
+    digests, links = [], []
+    for n, group in enumerate(groups, 1):
+        folder = session / "matches" / f"{n:03d}"
+        folder.mkdir(parents=True, exist_ok=True)
+        derived = folder / "log.jsonl"
+        derived.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in group) + "\n", encoding="utf-8")
+        tl = _build_timeline(log_path, group)
+        # Old audit filenames key on the broken clock and cannot be assigned
+        # safely to a match. Do not silently show another game's panel.
+        tl["frames"] = []
+        title = f"{session.name} / {n:03d}"
+        (folder / "report.html").write_text(render(tl, title), encoding="utf-8")
+        digest = write_summary(folder, tl)
+        first = next(r for r in group if "values" in r)
+        digest.update(session=f"{session.name}/matches/{n:03d}",
+                      started=first.get("wall", title), report=f"matches/{n:03d}/report.html")
+        (folder / "summary.json").write_text(json.dumps(digest, ensure_ascii=False), encoding="utf-8")
+        digests.append(digest)
+        links.append(f"<li><a href='{digest['report']}'>{html.escape(digest['started'])}</a></li>")
+    out.write_text("<!doctype html><html><meta charset='utf-8'><title>" + t("Match report")
+                   + "</title><body><h1>" + t("Match report") + "</h1><ul>" + "".join(links)
+                   + "</ul></body></html>", encoding="utf-8")
+    (session / "summary.json").write_text(json.dumps({"session": session.name, "matches": digests},
+                                                     ensure_ascii=False), encoding="utf-8")
     return out
 
 
 def write_summary(session: Path, tl: dict | None = None) -> dict:
-    tl = tl or build_timeline(session / "log.jsonl")
+    if tl is None:
+        timelines = build_timelines(session / "log.jsonl")
+        if len(timelines) > 1:
+            write_report(session)
+            return json.loads((session / "summary.json").read_text(encoding="utf-8"))
+        tl = timelines[0] if timelines else {"rows": [], "alerts": [], "frames": []}
     s = summarize(tl)
     digest = {
         "session": session.name,
         "started": _session_label(session.name),
         "duration": s.get("duration"),
+        "clock_source": tl.get("clock_source", "observed"),
         "villagers_at": s.get("villagers_at", {}),
         "final_pop": list(s.get("final_pop", (None, None))),
         "ages": s.get("ages", []),
@@ -329,7 +386,10 @@ def render(tl: dict, title: str) -> str:
             .replace("__STRINGS__", json.dumps(strings(), ensure_ascii=False))
             .replace("__LOOK__", f"{name}/{corner}/{current()}")
             .replace("__THEME__", themes.css(theme, corner))
-            .replace("__SUBTITLE__", html.escape(t("{date}, game time shown throughout", date=_session_label(title))))
+            .replace("__SUBTITLE__", html.escape(
+                t("{date}, estimated elapsed time (clock unavailable)", date=_session_label(title))
+                if tl.get("clock_source") == "estimated" else
+                t("{date}, game time shown throughout", date=_session_label(title))))
             .replace("__CIV__", _civ_html(tl.get("build")))
             .replace("__LEDGER__", _ledger(summarize(tl), icons))
             .replace("__SERIES__", json.dumps(SERIES_ORDER))
