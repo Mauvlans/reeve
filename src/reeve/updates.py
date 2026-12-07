@@ -31,7 +31,7 @@ from .checks import load_state, save_state
 from .i18n import t
 from .paths import FROZEN
 
-REPO = "KndHvH/reeve"
+REPO = "Mauvlans/reeve"   # fork: update from our releases, never upstream
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 CHECK_EVERY_S = 24 * 3600   # while Reeve stays open
 FRESH_S = 5 * 60            # when Reeve starts or the hub opens: asked again unless asked this recently
